@@ -51,6 +51,11 @@ awkward-files export some-folder
 
 It needs Python 3.11 or later and nothing else.
 
+## What the files show
+
+[What Python's readers do with each file](docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl, Pillow
+and others. [Stress test](docs/stress-test.md) says how the files and their descriptions were checked.
+
 ## License
 
 MIT

@@ -1,7 +1,8 @@
 """Simple writers for the binary formats, used to build the files.
 
 They exist so that the bytes are the same on every computer. Compression libraries differ between
-systems, so nothing here compresses, and nothing uses the clock, the locale or random numbers.
+systems, so nothing here uses one to compress, and nothing uses the clock,
+the locale or random numbers.
 """
 
 ERROR_PAGE = (

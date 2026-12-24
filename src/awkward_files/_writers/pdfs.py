@@ -1,6 +1,7 @@
 """A small PDF writer. Objects are written by hand, and nothing is compressed."""
 
 import hashlib
+import zlib
 from collections.abc import Sequence
 
 HELVETICA = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
@@ -74,11 +75,11 @@ def object_stream_pdf(objects: Sequence[bytes]) -> bytes:
         places += b"%d %d " % (n, len(inside))
         inside += objects[n - 1] + b"\n"
     holder, index = len(objects) + 1, len(objects) + 2
-    settings = b"/Type /ObjStm /N %d /First %d " % (len(packed), len(places))
+    settings = b"/Type /ObjStm /Filter /FlateDecode /N %d /First %d " % (len(packed), len(places))
     out, rows = bytearray(_HEADER), {0: (0, 0, 255)}
     rows |= {n: (2, holder, i) for i, n in enumerate(packed)}
     loose = {n: body for n, body in enumerate(objects, 1) if n not in packed}
-    for n, body in {**loose, holder: stream(places + inside, settings)}.items():
+    for n, body in {**loose, holder: stream(_deflated(places + inside), settings)}.items():
         rows[n] = (1, len(out), 0)
         out += b"%d 0 obj\n%b\nendobj\n" % (n, body)
     start = len(out)
@@ -94,6 +95,21 @@ def object_stream_pdf(objects: Sequence[bytes]) -> bytes:
         start,
     )
     return bytes(out)
+
+
+def _deflated(data: bytes) -> bytes:
+    """Wrap data in the zlib format, with every byte as a code from the format's fixed table.
+
+    It isn't smaller, but the text no longer shows, and the result is the same with any zlib.
+    """
+    bits = "110"  # The last block, using the fixed table.
+    for byte in data:
+        bits += f"{byte + 0x30:08b}" if byte < 144 else f"{byte - 144 + 0x190:09b}"
+    bits += "0" * 7  # The end of the block.
+    bits += "0" * (-len(bits) % 8)
+    # Each byte is filled from its lowest bit up.
+    packed = bytes(int(bits[i : i + 8][::-1], 2) for i in range(0, len(bits), 8))
+    return b"\x78\x01" + packed + zlib.adler32(data).to_bytes(4, "big")
 
 
 _PADDING = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
