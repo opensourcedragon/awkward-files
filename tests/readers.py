@@ -22,6 +22,7 @@ import polars as pl
 import pypdf
 import pypdfium2
 import python_calamine
+from compare import corners
 from PIL import Image, ImageOps
 
 Reader = Callable[[bytes, Mapping[str, str]], Any]
@@ -168,25 +169,12 @@ def pdfium_pdf(data: bytes, settings: Mapping[str, str]) -> Any:
     return pages
 
 
-def _corners(pixels: Any) -> dict[str, Any]:
-    """Describe an array of rows of red, green, blue and opacity."""
-    height, width = pixels.shape[:2]
-    places = {
-        "top left": (0, 0),
-        "top right": (0, -1),
-        "bottom right": (-1, -1),
-        "bottom left": (-1, 0),
-    }
-    corners = {name: pixels[place].tolist() for name, place in places.items()}
-    return {"width": width, "height": height, "corners": corners}
-
-
 def pillow_image(data: bytes, settings: Mapping[str, str]) -> Any:
     with Image.open(io.BytesIO(data)) as image:
         upright = ImageOps.exif_transpose(image)
         # Pillow only goes from CMYK to RGBA by way of RGB.
         rgb = upright.convert("RGB") if upright.mode == "CMYK" else upright
-        return _corners(np.asarray(rgb.convert("RGBA")))
+        return corners(np.asarray(rgb.convert("RGBA")))
 
 
 def opencv_image(data: bytes, settings: Mapping[str, str]) -> Any:
@@ -199,7 +187,7 @@ def opencv_image(data: bytes, settings: Mapping[str, str]) -> Any:
     if pixels.dtype == np.uint16:
         pixels = (pixels // 257).astype(np.uint8)
     order = cv2.COLOR_BGR2RGBA if pixels.shape[2] == 3 else cv2.COLOR_BGRA2RGBA
-    return _corners(cv2.cvtColor(pixels, order))
+    return corners(cv2.cvtColor(pixels, order))
 
 
 READERS: dict[str, list[Reader]] = {

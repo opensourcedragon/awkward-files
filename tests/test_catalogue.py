@@ -5,9 +5,9 @@ import json
 import sys
 import zipfile
 from pathlib import Path
-from typing import Any
 
 import pytest
+from compare import same
 from readers import READERS
 
 import awkward_files
@@ -28,21 +28,6 @@ DIFFERENT = {
 }
 # Valid files that only one of the readers here gets right.
 ONE_READER = {"xlsx-error-values", "zip-repeated-name"}
-
-
-def same(found: Any, content: Any) -> bool:
-    """Whether they are equal, allowing colours to be out by 3."""
-    if not (isinstance(content, dict) and "corners" in content):
-        return bool(found == content)
-    return (
-        (found["width"], found["height"]) == (content["width"], content["height"])
-        and found["corners"].keys() == content["corners"].keys()
-        and all(
-            abs(a - b) <= 3
-            for name, colour in content["corners"].items()
-            for a, b in zip(found["corners"][name], colour, strict=True)
-        )
-    )
 
 
 @each(valid=True)

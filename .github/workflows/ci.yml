@@ -37,6 +37,38 @@ jobs:
       # Test the built wheel, not the source folder.
       - run: uv sync --no-editable
       - run: uv run --no-sync pytest
+      # The builders must give the same bytes everywhere. The job below compares these.
+      - run: uv run --no-sync awkward-files export exported
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-${{ matrix.os }}-${{ matrix.python }}
+          path: exported
+          if-no-files-found: error
+          retention-days: 7
+      # Fails if a reader crashes or hangs. The table goes on the run's summary page.
+      - if: matrix.python == '3.15'
+        shell: bash
+        run: uv run --no-sync python tests/survey.py >> "$GITHUB_STEP_SUMMARY"
+
+  same-bytes:
+    name: Same bytes everywhere
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: exported
+      - name: Compare every folder with the first
+        run: |
+          cd exported
+          ls
+          set -- */
+          test "$#" -eq 7
+          first=$1
+          shift
+          for other in "$@"; do diff -r "$first" "$other"; done
+          sha256sum "$first"/* | sha256sum
 
   checks:
     name: Lint and types

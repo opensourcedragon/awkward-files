@@ -37,6 +37,7 @@ awkward-files = "awkward_files._cli:main"
 
 [dependency-groups]
 dev = [
+  "fastexcel",
   "mypy",
   "opencv-python-headless",
   "openpyxl",
