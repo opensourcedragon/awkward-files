@@ -1,0 +1,54 @@
+"""The awkward-files command."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from awkward_files._core import FORMATS, KINDS, find
+
+MANIFEST = "awkward-files.json"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    filters = argparse.ArgumentParser(add_help=False)
+    filters.add_argument("--format", choices=FORMATS, help="only this format")
+    filters.add_argument("--kind", choices=KINDS, help="only this kind of awkwardness")
+    group = filters.add_mutually_exclusive_group()
+    group.add_argument("--valid", action="store_true", default=None, help="only valid files")
+    group.add_argument(
+        "--broken", dest="valid", action="store_false", default=None, help="only broken files"
+    )
+
+    parser = argparse.ArgumentParser(prog="awkward-files", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    listing = commands.add_parser("list", parents=[filters], help="show the files")
+    listing.add_argument("--json", action="store_true", help="show everything known, as JSON")
+    export = commands.add_parser(
+        "export", parents=[filters], help=f"write the files and {MANIFEST} to a folder"
+    )
+    export.add_argument("folder", type=Path, help="made if it doesn't exist")
+    options = parser.parse_args(argv)
+
+    files = find(format=options.format, kind=options.kind, valid=options.valid)
+    # Plain ASCII, so that it survives any terminal or pipe.
+    descriptions = json.dumps([file.describe() for file in files], indent=2) + "\n"
+    if options.command == "export":
+        try:
+            options.folder.mkdir(parents=True, exist_ok=True)
+            for file in files:
+                file.save(options.folder)
+            (options.folder / MANIFEST).write_text(descriptions, encoding="utf-8", newline="\n")
+        except OSError as error:
+            print(f"awkward-files: can't write the files: {error}", file=sys.stderr)
+            return 1
+        print(f"Wrote {len(files)} files and {MANIFEST} to {options.folder}")
+    elif options.json:
+        sys.stdout.write(descriptions)
+    else:
+        for file in files:
+            print(f"{file.id}  ({'valid' if file.valid else 'broken'})  {file.what}")
+    return 0

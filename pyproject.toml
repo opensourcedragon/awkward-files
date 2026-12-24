@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "awkward-files"
+version = "0.1.0"
+description = "Small, harmless, awkward files for testing code that reads files"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "opensourcedragon" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["testing", "pytest", "fixtures", "csv", "json", "edge-cases"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Framework :: Pytest",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Topic :: Software Development :: Testing",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/opensourcedragon/awkward-files"
+Issues = "https://github.com/opensourcedragon/awkward-files/issues"
+
+[project.scripts]
+awkward-files = "awkward_files._cli:main"
+
+[dependency-groups]
+dev = ["mypy", "orjson", "pandas", "pytest", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/awkward_files"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
