@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +14,11 @@ from awkward_files import FORMATS, _core, each, find, get
 from awkward_files._cli import main
 
 pytest_plugins = ["pytester"]
+
+ROOT = Path(__file__).parent.parent
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+CONTRIBUTING = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+COMMAND = Path(sys.executable).parent / "awkward-files"
 
 
 def test_get() -> None:
@@ -110,39 +116,94 @@ def test_export_to_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert "can't write the files" in capsys.readouterr().err
 
 
-def test_readme_example(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The README's test runs as written, and catches readers with ordinary mistakes."""
-    # pytester reads the output as UTF-8, but Windows would print it in another encoding.
+def readme_blocks(language: str) -> list[str]:
+    return re.findall(rf"```{language}\n(.*?)```", README, re.S)
+
+
+def failures(result: pytest.RunResult) -> set[str]:
+    return set(re.findall(r"^FAILED \S+?::(\S+)", result.stdout.str(), re.M))
+
+
+@pytest.fixture
+def utf_8_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """pytester reads the output as UTF-8, but Windows would print it in another encoding."""
     monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
-    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
-    (example,) = re.findall(r"```python\n(.*?)```", readme, re.S)
-    good = "import csv\ncsv.field_size_limit(1_000_000)\n"
-    good += "def read_table(path, encoding='utf-8-sig', delimiter=','):\n"
-    good += "    with open(path, newline='', encoding=encoding) as f:\n"
-    good += "        return [row for row in csv.reader(f, delimiter=delimiter) if row]\n"
-    pytester.makepyfile(test_example=example, my_app=good)
+
+
+@pytest.mark.usefixtures("utf_8_output")
+def test_readme_quick_start(pytester: pytest.Pytester) -> None:
+    """The first reader fails on the files that the README names, and the second on none."""
+    example, fixed, *_ = readme_blocks("python")
+    (output,) = readme_blocks("text")
+    named = set(re.findall(r"^FAILED test_people.py::(\S+)", output, re.M))
+    assert named
+    pytester.makepyfile(test_people=example)
+    assert failures(pytester.runpytest_subprocess("-q")) == named
+    reader = re.compile(r"def read_table.*?\n\n\n", re.S)
+    pytester.makepyfile(test_people=reader.sub(lambda _: fixed + "\n\n", example))
     count = len(find(format="csv", valid=True))
-    pytester.runpytest_subprocess().assert_outcomes(passed=count)
-    for right, wrong, caught in [
-        ("encoding=encoding", "encoding='latin-1'", "csv-windows-1252"),
-        ("utf-8-sig", "utf-8", "csv-byte-order-mark"),
-        (" if row", "", "csv-blank-lines"),
-        ("csv.field_size_limit(1_000_000)", "", "csv-long-field"),
-    ]:
-        assert right in good
-        pytester.makepyfile(my_app=good.replace(right, wrong))
-        result = pytester.runpytest_subprocess("-q", "-rf")
-        result.stdout.fnmatch_lines([f"FAILED *{caught}*"])
+    pytester.runpytest_subprocess("-q").assert_outcomes(passed=count)
 
 
-def test_readme_counts() -> None:
-    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
-    assert f"It has {len(find())} files so far" in readme
-    for name in FORMATS:
-        assert f"| {name} | {len(find(format=name))} |" in readme
+@pytest.mark.usefixtures("utf_8_output")
+def test_readme_broken_files(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(test_settings=readme_blocks("python")[2])
+    failed = failures(pytester.runpytest_subprocess("-q"))
+    assert failed == {"test_refuses_broken_json[json-not-a-number]"}
+
+
+@pytest.mark.usefixtures("utf_8_output")
+def test_readme_skipping(pytester: pytest.Pytester) -> None:
+    example, _, _, skipping, *_ = readme_blocks("python")
+    before_the_test = example[: example.index("@each")]
+    pytester.makepyfile(test_people=before_the_test + skipping)
+    result = pytester.runpytest_subprocess("-q")
+    assert result.parseoutcomes()["skipped"] == 1
+    assert "test_read_table[csv-long-field]" not in failures(result)
+
+
+def test_readme_lookups() -> None:
+    """The comment after each line of the README's last example is what the line returns."""
+    names: dict[str, object] = {}
+    checked = 0
+    for line in readme_blocks("python")[4].splitlines():
+        code, _, comment = line.partition("  # ")
+        if comment:
+            assert repr(eval(code, names)) == comment.strip()
+            checked += 1
+        else:
+            exec(code, names)
+    assert checked
+
+
+def test_readme_table_of_formats() -> None:
+    assert re.findall(r"^\| `(\w+)` \|", README, re.M) == list(FORMATS)
+    assert len(find()) > int(re.search(r"more than (\d+) files", README)[1])  # type: ignore[index]
+
+
+def test_contributing_shows_a_real_file() -> None:
+    (example,) = re.findall(r"```python\n(.*?)```", CONTRIBUTING, re.S)
+    assert example in (ROOT / "src/awkward_files/catalogue/csv_files.py").read_text("utf-8")
+
+
+@pytest.mark.parametrize("arguments", [["list"], ["list", "--json"]])
+def test_list_when_the_terminal_lacks_a_letter(arguments: list[str]) -> None:
+    environment = {**os.environ, "PYTHONIOENCODING": "ascii"}
+    result = subprocess.run([COMMAND, *arguments], capture_output=True, env=environment)
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert result.stdout.isascii()
+
+
+def test_list_when_nobody_reads_to_the_end() -> None:
+    with subprocess.Popen(
+        [COMMAND, "list", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as process:
+        assert process.stdout and process.stderr
+        process.stdout.readline()
+        process.stdout.close()
+        assert process.stderr.read() == b""
 
 
 def test_command_is_installed() -> None:
-    command = Path(sys.executable).parent / "awkward-files"
-    result = subprocess.run([command, "list", "--json"], capture_output=True, check=True)
+    result = subprocess.run([COMMAND, "list", "--json"], capture_output=True, check=True)
     assert len(json.loads(result.stdout)) == len(find())

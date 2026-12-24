@@ -1,0 +1,21 @@
+name: Something is wrong
+description: A file doesn't match its description, a crash, or a confusing message
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a file, give its ID and say which part of the description is wrong. For a crash, include the whole output.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it too?
+      description: The code or command that you ran, and the program that you opened the file with.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Your system, your version of Python, and your version of awkward-files or its commit.

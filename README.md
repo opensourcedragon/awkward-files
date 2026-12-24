@@ -2,60 +2,190 @@
 
 Small, harmless, awkward files for testing code that reads files.
 
-**This project is in early development.** It has 97 files so far, isn't on PyPI yet, and anything may change.
+Code that reads files usually gets tested with tidy ones. Then a customer sends a CSV that Excel saved in UTF-16, a photo
+that is stored sideways, or a spreadsheet with merged cells, and the code crashes or, worse, quietly returns the wrong
+data. Making such files by hand is slow, and it's hard to be sure that they are awkward in the way you meant.
 
-The files are things like a CSV in UTF-16, a sideways photo and a spreadsheet with merged cells. Each one says what is awkward about it, where files like it turn up, and what a good reader should do with it. Valid files also
-come with the content a reader should get, so your tests can catch wrong data as well as crashes.
+This is a Python package with more than 90 files like that, across CSV, JSON, plain text, XLSX, ZIP, PDF and images. One
+line runs your test on each of them. Every valid file comes with the content that a good reader should return, so your
+tests catch wrong data as well as crashes.
 
-| Format | Files |
-| --- | --- |
-| csv | 17 |
-| image | 13 |
-| json | 15 |
-| pdf | 11 |
-| text | 12 |
-| xlsx | 16 |
-| zip | 13 |
+It's a new project: this is the first version, and it isn't on PyPI yet.
 
-The files are built by the code in this repository when you ask for them. None of them is harmful: there is no malware,
-no archive that unpacks to something huge, and no path trick.
+## Quick start
 
-## Try it
+You need Python 3.11 or later, and Git for as long as the package has to come from GitHub.
 
 ```sh
-pip install git+https://github.com/opensourcedragon/awkward-files
+pip install pytest git+https://github.com/opensourcedragon/awkward-files
 ```
 
-This runs a test once for each valid CSV file:
+Save this as `test_people.py`. `read_table` stands in for your own code, and has mistakes that are easy to make:
 
 ```python
+import csv
+
+import pytest
+
 from awkward_files import each
-from my_app import read_table
+
+
+def read_table(path, encoding="utf-8", delimiter=","):
+    with open(path, encoding=encoding, newline="") as file:
+        return list(csv.reader(file, delimiter=delimiter))
 
 
 @each(format="csv", valid=True)
 def test_read_table(awkward_file, tmp_path):
     path = awkward_file.save(tmp_path)
-    # Some files need an `encoding` or a `delimiter`, which no reader could be sure of by itself.
     assert read_table(path, **awkward_file.read_with) == awkward_file.content
 ```
 
-Use `valid=False` for files that your code should refuse, and `kind="encoding"` for one kind of awkwardness. `find()`
-takes the same choices and returns a list, and `get("csv-utf-16")` returns one file.
+Run `pytest`. The test runs once for each valid CSV file, most of them pass, and the end of the output names the ones
+that don't:
 
-For other languages, write the files and a JSON description of them to a folder:
+```text
+FAILED test_people.py::test_read_table[csv-blank-lines]
+FAILED test_people.py::test_read_table[csv-byte-order-mark]
+FAILED test_people.py::test_read_table[csv-long-field]
+```
+
+- `csv-blank-lines`: blank lines came back as rows with nothing in them.
+- `csv-byte-order-mark`: the first column was called `\ufeffid` and not `id`. Excel's "CSV UTF-8" files start with that
+  invisible mark.
+- `csv-long-field`: Python's `csv` module refuses fields longer than 131,072 characters, unless you raise the limit.
+
+With this `read_table` in its place, every file passes:
+
+```python
+def read_table(path, encoding="utf-8-sig", delimiter=","):
+    csv.field_size_limit(10_000_000)
+    with open(path, encoding=encoding, newline="") as file:
+        return [row for row in csv.reader(file, delimiter=delimiter) if row]
+```
+
+`read_with` is what a reader can't be expected to work out by itself. It's usually empty. For a few files it holds an
+`encoding` or a `delimiter`, which the test above passes on.
+
+## Broken files
+
+Some files break the rules of their format, and most readers should refuse them. This test checks that `json` does:
+
+```python
+import json
+
+import pytest
+
+from awkward_files import each
+
+
+@each(format="json", valid=False)
+def test_refuses_broken_json(awkward_file, tmp_path):
+    path = awkward_file.save(tmp_path)
+    with pytest.raises(ValueError):
+        json.loads(path.read_text(encoding="utf-8"))
+```
+
+It fails for `json-not-a-number`, because Python's `json` accepts `NaN`, which isn't JSON.
+
+Refusing isn't always the only good answer. For example, a JSON reader may skip a byte order mark. Each file's `reader`
+says what a good reader should do.
+
+## Files that don't matter to you
+
+You decide what your code has to cope with. To leave a file out, skip it by its ID and say why:
+
+```python
+SKIP = {"csv-long-field": "our fields are never this long"}
+
+
+@each(format="csv", valid=True)
+def test_read_table(awkward_file, tmp_path):
+    if awkward_file.id in SKIP:
+        pytest.skip(SKIP[awkward_file.id])
+    path = awkward_file.save(tmp_path)
+    assert read_table(path, **awkward_file.read_with) == awkward_file.content
+```
+
+## What's in it
+
+| Format | Some of the files | What `content` holds for a valid file |
+| --- | --- | --- |
+| `csv` | UTF-16, semicolons, line breaks inside quotes | A list of rows, each a list of texts |
+| `image` | a sideways photo, CMYK, a PNG called `.jpg` | A `dict` with the `width`, `height` and colours of the four `corners`, as shown |
+| `json` | very big numbers, a repeated key, `NaN` | The value |
+| `pdf` | a turned page, no real text, an empty password | A list of pages, each a `dict` with `text`, `width` and `height` |
+| `text` | Shift JIS, mixed line endings, two encodings in one file | A list of lines, without their line endings |
+| `xlsx` | merged cells, dates counted from 1904, a hidden sheet | A `dict` of sheet names, each with a list of rows. Dates are ISO 8601 text |
+| `zip` | two files with one name, unmarked UTF-8 names | A list of `[name, text]` pairs |
+
+Your reader may return another type, such as a data frame. Convert one to the other in your test before comparing them.
+JPEG colours can be out by 3, because JPEG doesn't store them exactly.
+
+To see every file with a line about each, run `awkward-files list`. It takes `--format`, `--kind`, `--valid` and
+`--broken`. The kinds are `damage`, `empty`, `encoding`, `metadata`, `mislabelled`, `structure` and `values`. `each` and
+`find` take the same choices:
+
+```python
+from awkward_files import find, get
+
+damaged_csv_files = find(format="csv", kind="damage")
+
+file = get("csv-semicolons")
+file.what  # 'Semicolons separate the fields, because the commas are decimal points.'
+file.seen  # 'Excel in most of Europe, where 1.5 is written 1,5.'
+file.reader  # "Let the caller choose the separator, and don't split the numbers."
+file.data  # b'item;price\r\ntea;1,50\r\ncake;2,75\r\n'
+```
+
+A file also has `filename`, `format`, `kind`, `valid`, `read_with`, `content` and `sha256`, and `save(folder)` writes it to
+a folder that exists.
+
+## Other languages
+
+This writes the files to a folder, with everything known about them in `awkward-files.json`:
 
 ```sh
 awkward-files export some-folder
 ```
 
-It needs Python 3.11 or later and nothing else.
+Run it once and keep the folder with your tests, or run it in CI. The files are the same, byte for byte, on Linux, macOS
+and Windows. JavaScript rounds the numbers in `json-big-numbers` when it reads `awkward-files.json`, so compare that one as
+text.
 
-## What the files show
+## Is it safe?
+
+Yes. There is no malware, no archive that unpacks to something huge, and no file name that climbs out of its folder. The
+tests check the last two for every ZIP and workbook, and that every file is under 200 KB. The code in this repository
+builds each file when you ask for it, so there are no binary files to take on trust. The package installs nothing else.
+
+## Limitations
+
+- New versions will add files, so an upgrade can make your tests fail without a change to your code. Pin the version if
+  that would be a nuisance.
+- Each file has been checked with two or three independent readers, but none has been opened in Excel, LibreOffice,
+  Acrobat or a web browser.
+- There are no old Office formats (`.xls`, `.doc`), Word files, Parquet, XML, audio or video.
+- The files are about reading them correctly. They aren't a security test, and won't show how your code copes with an
+  attack.
 
 [What Python's readers do with each file](docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl, Pillow
 and others. [Stress test](docs/stress-test.md) says how the files and their descriptions were checked.
 
+## Alternatives
+
+- [Big List of Naughty Strings](https://github.com/minimaxir/big-list-of-naughty-strings) does this for text that people
+  type in, and gave this project the idea.
+- [naughty-files](https://github.com/fractalsaurabh0710/naughty-files) is a folder of files to clone, meant for upload
+  forms, and says for each whether to accept or refuse it.
+- [JSONTestSuite](https://github.com/nst/JSONTestSuite) and [csv-spectrum](https://github.com/max-mapper/csv-spectrum)
+  cover one format each. JSONTestSuite goes much deeper into JSON than this does.
+
+## Contributing
+
+Has a file ever broken your code? Adding one like it takes one Python function and a description, and the tests pick it
+up by themselves. [CONTRIBUTING.md](CONTRIBUTING.md) shows how.
+
 ## License
 
-MIT
+[MIT](LICENSE). That covers the files too, so you can copy them into your own project.

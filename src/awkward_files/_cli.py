@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,6 +16,21 @@ MANIFEST = "awkward-files.json"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # Some descriptions have letters such as é, which not every terminal can show.
+        sys.stdout.reconfigure(errors="backslashreplace")
+    try:
+        code = _run(argv)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Whatever was reading the output has seen enough, as in `awkward-files list | head`.
+        # Python would complain again when it flushes the output on the way out.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    return code
+
+
+def _run(argv: Sequence[str] | None) -> int:
     filters = argparse.ArgumentParser(add_help=False)
     filters.add_argument("--format", choices=FORMATS, help="only this format")
     filters.add_argument("--kind", choices=KINDS, help="only this kind of awkwardness")

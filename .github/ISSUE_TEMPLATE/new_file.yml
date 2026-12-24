@@ -1,0 +1,29 @@
+name: Suggest a file
+description: A kind of file that has broken your code, or would break somebody's
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What is awkward about it?
+      description: Please describe it, or paste a few made-up lines. Don't attach a file with anything private in it.
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: Where does it turn up?
+      description: For example, the program that wrote it.
+    validations:
+      required: true
+  - type: textarea
+    id: reader
+    attributes:
+      label: What should a good reader do with it?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to add it yourself?
+      description: It takes one function and a description. CONTRIBUTING.md shows how.
+      options:
+        - label: Yes, I'd like to try
