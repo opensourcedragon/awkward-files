@@ -11,7 +11,10 @@ macOS and Linux. It runs on every push, so a file that differs fails the build.
 | --- | --- | --- |
 | Linux | 3.11, 3.12, 3.13, 3.14, 3.15 | identical |
 | Windows | 3.11, 3.15 | identical to Linux |
-| macOS | 3.11, 3.15 | not known yet: the comparison is waiting for a free Mac |
+| macOS | 3.11, 3.15 | identical to Linux, before the change below |
+
+The macOS result is for commit `003da84`. One file, `pdf-packed-objects`, has been rebuilt since then, and its macOS check
+was still waiting for a free Mac when this was written.
 
 On Linux, changing the time zone, the language, the hash seed and Python's optimisation level made no difference either.
 
