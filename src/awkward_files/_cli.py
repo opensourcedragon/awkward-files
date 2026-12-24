@@ -47,10 +47,15 @@ def _run(argv: Sequence[str] | None) -> int:
     export = commands.add_parser(
         "export", parents=[filters], help=f"write the files and {MANIFEST} to a folder"
     )
-    export.add_argument("folder", type=Path, help="made if it doesn't exist")
+    export.add_argument(
+        "folder", type=Path, help="made if it doesn't exist. Files already in it stay"
+    )
     options = parser.parse_args(argv)
 
     files = find(format=options.format, kind=options.kind, valid=options.valid)
+    if not files:
+        print("awkward-files: no file matches all of those choices", file=sys.stderr)
+        return 1
     # Plain ASCII, so that it survives any terminal or pipe.
     descriptions = json.dumps([file.describe() for file in files], indent=2) + "\n"
     if options.command == "export":

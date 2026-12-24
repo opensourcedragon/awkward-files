@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import difflib
 import hashlib
 import importlib
 import os
@@ -11,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache, cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Never
 
 if TYPE_CHECKING:
     import pytest
@@ -60,10 +61,9 @@ class AwkwardFile:
     """Where files like it turn up in real life."""
     reader: str
     """What a good reader should do with it."""
-    read_with: Mapping[str, str]
-    """What a reader needs to be told: `encoding`, `delimiter`, or usually nothing."""
     repair: Callable[[bytes], bytes] | None = field(repr=False)
     """For a broken file: undoes the flaw in `what`, and nothing else, to give a valid file."""
+    _read_with: Mapping[str, str] = field(repr=False)
     _content: Any = field(repr=False)
     _build: Callable[[], bytes] = field(repr=False)
 
@@ -71,6 +71,15 @@ class AwkwardFile:
     def data(self) -> bytes:
         """The bytes of the file."""
         return self._build()
+
+    @property
+    def read_with(self) -> dict[str, str]:
+        """What a reader needs to be told: `encoding`, `delimiter`, or usually nothing.
+
+        For a ZIP, the encoding is that of the file names. Like `content`, it's a new object each
+        time, so a test that changes it doesn't affect the next one.
+        """
+        return dict(self._read_with)
 
     @property
     def content(self) -> Any:
@@ -108,7 +117,7 @@ class AwkwardFile:
             "what": self.what,
             "seen": self.seen,
             "reader": self.reader,
-            "read_with": dict(self.read_with),
+            "read_with": self.read_with,
             "content": self.content,
             "size": len(self.data),
             "sha256": self.sha256,
@@ -155,8 +164,8 @@ def awkward(
             what=what,
             seen=seen,
             reader=reader,
-            read_with=read_with or {},
             repair=repair,
+            _read_with=read_with or {},
             _content=None if content is _NOT_GIVEN else content,
             _build=build,
         )
@@ -181,10 +190,12 @@ def _check(name: str, value: str | None, known: Mapping[str, object]) -> None:
 
 def get(id: str) -> AwkwardFile:
     """The file with this ID."""
-    try:
-        return _all_files()[id]
-    except KeyError:
-        raise KeyError(f"no awkward file is called {id!r}") from None
+    files = _all_files()
+    if id not in files:
+        near = difflib.get_close_matches(str(id), files, n=1)
+        hint = f"did you mean {near[0]!r}?" if near else "`awkward-files list` shows them all"
+        raise KeyError(f"no awkward file is called {id!r}, {hint}")
+    return files[id]
 
 
 def find(
@@ -193,6 +204,8 @@ def find(
     """Every file that matches, in order of ID. With no arguments, every file."""
     _check("format", format, FORMATS)
     _check("kind", kind, KINDS)
+    if valid not in (None, True, False):
+        raise ValueError(f"valid must be True, False or None, not {valid!r}")
     return [
         file
         for file in _all_files().values()
@@ -203,9 +216,14 @@ def find(
 
 
 def each(
-    *, format: str | None = None, kind: str | None = None, valid: bool | None = None
+    *unnamed: Never,
+    format: str | None = None,
+    kind: str | None = None,
+    valid: bool | None = None,
 ) -> pytest.MarkDecorator:
     """Run a pytest test once per matching file, passed to it as `awkward_file`."""
+    if unnamed:
+        raise TypeError('write @each() for every file, or name the choices: @each(format="csv")')
     import pytest
 
     files = find(format=format, kind=kind, valid=valid)

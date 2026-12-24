@@ -28,8 +28,10 @@ def test_get() -> None:
 
 
 def test_get_unknown() -> None:
-    with pytest.raises(KeyError, match="no awkward file is called 'nope'"):
+    with pytest.raises(KeyError, match="is called 'nope', `awkward-files list` shows them all"):
         get("nope")
+    with pytest.raises(KeyError, match=r"did you mean 'csv-semicolons'\?"):
+        get("csv-semicolon")
 
 
 def test_find() -> None:
@@ -43,6 +45,14 @@ def test_find() -> None:
 def test_find_unknown() -> None:
     with pytest.raises(ValueError, match="unknown format 'cvs', choose from: csv"):
         find(format="cvs")
+    with pytest.raises(ValueError, match="valid must be True, False or None, not 'yes'"):
+        find(valid="yes")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("mistake", ["csv", test_get])
+def test_each_without_named_choices(mistake: object) -> None:
+    with pytest.raises(TypeError, match=r"write @each\(\) for every file, or name the choices"):
+        each(mistake)  # type: ignore[arg-type]
 
 
 def test_each_refuses_to_run_nothing() -> None:
@@ -53,6 +63,11 @@ def test_each_refuses_to_run_nothing() -> None:
 def test_content_cant_be_changed_by_a_test() -> None:
     get("csv-utf-16").content.clear()
     assert get("csv-utf-16").content
+
+
+def test_read_with_cant_be_changed_by_a_test() -> None:
+    get("csv-utf-16").read_with.clear()
+    assert get("csv-utf-16").read_with == {"encoding": "utf-16"}
 
 
 def test_registering_needs_content_or_repair() -> None:
@@ -97,6 +112,19 @@ def test_list(capsys: pytest.CaptureFixture[str]) -> None:
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == len(find(valid=False))
     assert any(line.startswith("json-cut-off  (broken)  The file stops") for line in lines)
+
+
+@pytest.mark.parametrize("command", [["list"], ["list", "--json"], ["export", "new"]])
+def test_no_file_matches(
+    command: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main([*command, "--format", "csv", "--kind", "metadata"]) == 1
+    assert capsys.readouterr() == ("", "awkward-files: no file matches all of those choices\n")
+    assert not list(tmp_path.iterdir())
 
 
 def test_export(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

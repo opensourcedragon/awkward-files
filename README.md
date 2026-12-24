@@ -2,13 +2,13 @@
 
 Small, harmless, awkward files for testing code that reads files.
 
-Code that reads files usually gets tested with tidy ones. Then a customer sends a CSV that Excel saved in UTF-16, a photo
-that is stored sideways, or a spreadsheet with merged cells, and the code crashes or, worse, quietly returns the wrong
-data. Making such files by hand is slow, and it's hard to be sure that they are awkward in the way you meant.
+Code that reads files usually gets tested with tidy ones. Then a customer sends a CSV that Excel saved in UTF-16, a
+photo that is stored sideways, or a spreadsheet with merged cells, and the code crashes or, worse, quietly returns the
+wrong data. Making such files by hand is slow, and it's hard to be sure that they are awkward in the way you meant.
 
-This is a Python package with more than 90 files like that, across CSV, JSON, plain text, XLSX, ZIP, PDF and images. One
-line runs your test on each of them. Every valid file comes with the content that a good reader should return, so your
-tests catch wrong data as well as crashes.
+This is a Python package with more than 90 files like that, across CSV, JSON, plain text, XLSX, ZIP, PDF and images.
+One line runs your test on each of them. Every valid file comes with the content that a good reader should return, so
+your tests catch wrong data as well as crashes.
 
 It's a new project: this is the first version, and it isn't on PyPI yet.
 
@@ -64,8 +64,9 @@ def read_table(path, encoding="utf-8-sig", delimiter=","):
         return [row for row in csv.reader(file, delimiter=delimiter) if row]
 ```
 
-`read_with` is what a reader can't be expected to work out by itself. It's usually empty. For a few files it holds an
-`encoding` or a `delimiter`, which the test above passes on.
+`read_with` is a `dict` of what a reader can't be expected to work out by itself. It's usually empty. For a few files
+it holds an `encoding` or a `delimiter`, which the test above passes on. For a ZIP, the encoding is that of the file
+names.
 
 ## Broken files
 
@@ -88,12 +89,13 @@ def test_refuses_broken_json(awkward_file, tmp_path):
 
 It fails for `json-not-a-number`, because Python's `json` accepts `NaN`, which isn't JSON.
 
-Refusing isn't always the only good answer. For example, a JSON reader may skip a byte order mark. Each file's `reader`
-says what a good reader should do.
+Refusing isn't always the only good answer. For example, a JSON reader may skip a byte order mark. Each file's
+`reader` says what a good reader should do. A broken file has no right content, so its `content` is `None`.
 
 ## Files that don't matter to you
 
-You decide what your code has to cope with. To leave a file out, skip it by its ID and say why:
+You decide what your code has to cope with. To leave a file out, skip it by its ID and say why. In the quick start's
+`test_people.py`, that means replacing the test with this:
 
 ```python
 SKIP = {"csv-long-field": "our fields are never this long"}
@@ -112,19 +114,24 @@ def test_read_table(awkward_file, tmp_path):
 | Format | Some of the files | What `content` holds for a valid file |
 | --- | --- | --- |
 | `csv` | UTF-16, semicolons, line breaks inside quotes | A list of rows, each a list of texts |
-| `image` | a sideways photo, CMYK, a PNG called `.jpg` | A `dict` with the `width`, `height` and colours of the four `corners`, as shown |
+| `image` | a sideways photo, CMYK, a PNG called `.jpg` | A `dict` with `width`, `height` and `corners`, as they are when shown the right way up |
 | `json` | very big numbers, a repeated key, `NaN` | The value |
 | `pdf` | a turned page, no real text, an empty password | A list of pages, each a `dict` with `text`, `width` and `height` |
 | `text` | Shift JIS, mixed line endings, two encodings in one file | A list of lines, without their line endings |
-| `xlsx` | merged cells, dates counted from 1904, a hidden sheet | A `dict` of sheet names, each with a list of rows. Dates are ISO 8601 text |
+| `xlsx` | merged cells, dates counted from 1904, a hidden sheet | A `dict` of sheet names, each with a list of rows. Empty cells are `None`, and dates are ISO 8601 text |
 | `zip` | two files with one name, unmarked UTF-8 names | A list of `[name, text]` pairs |
 
-Your reader may return another type, such as a data frame. Convert one to the other in your test before comparing them.
-JPEG colours can be out by 3, because JPEG doesn't store them exactly.
+Your reader may return another type, such as a data frame. Convert one to the other in your test before comparing
+them.
 
-To see every file with a line about each, run `awkward-files list`. It takes `--format`, `--kind`, `--valid` and
-`--broken`. The kinds are `damage`, `empty`, `encoding`, `metadata`, `mislabelled`, `structure` and `values`. `each` and
-`find` take the same choices:
+The `corners` of an image are the colours of its corner pixels: a `dict` from `"top left"`, `"top right"`, `"bottom
+right"` and `"bottom left"` to `[red, green, blue, opacity]`, each from 0 to 255. Allow a difference of 3 for a JPEG,
+which doesn't store colours exactly.
+
+To see every file with a line about each, run `awkward-files list`, or `awkward-files list --json` for everything
+known about them. To see only some, add `--format`, `--kind`, `--valid` or `--broken`, such as `--format csv`. The
+kinds are `damage`, `empty`, `encoding`, `metadata`, `mislabelled`, `structure` and `values`. `each` and `find` take
+the same choices:
 
 ```python
 from awkward_files import find, get
@@ -138,8 +145,8 @@ file.reader  # "Let the caller choose the separator, and don't split the numbers
 file.data  # b'item;price\r\ntea;1,50\r\ncake;2,75\r\n'
 ```
 
-A file also has `filename`, `format`, `kind`, `valid`, `read_with`, `content` and `sha256`, and `save(folder)` writes it to
-a folder that exists.
+A file also has `filename`, `format`, `kind`, `valid`, `read_with`, `content` and `sha256`, and `save(folder)` writes
+it to a folder that exists.
 
 ## Other languages
 
@@ -149,15 +156,17 @@ This writes the files to a folder, with everything known about them in `awkward-
 awkward-files export some-folder
 ```
 
-Run it once and keep the folder with your tests, or run it in CI. The files are the same, byte for byte, on Linux, macOS
-and Windows. JavaScript rounds the numbers in `json-big-numbers` when it reads `awkward-files.json`, so compare that one as
-text.
+It takes the same choices as `list`. Files that are already in the folder stay there, so use a new one if you change
+your choices. Run it once and keep the folder with your tests, or run it in CI. The files are the same, byte for byte,
+on Linux, macOS and Windows. JavaScript rounds the numbers in `json-big-numbers` when it reads `awkward-files.json`,
+so compare that one as text.
 
 ## Is it safe?
 
-Yes. There is no malware, no archive that unpacks to something huge, and no file name that climbs out of its folder. The
-tests check the last two for every ZIP and workbook, and that every file is under 200 KB. The code in this repository
-builds each file when you ask for it, so there are no binary files to take on trust. The package installs nothing else.
+Yes. There is no malware, no archive that unpacks to something huge, and no file name that climbs out of its folder.
+The tests check the last two for every ZIP and workbook, and that every file is under 200 KB. The code in this
+repository builds each file when you ask for it, so there are no binary files to take on trust. The package installs
+nothing else.
 
 ## Limitations
 
@@ -169,8 +178,8 @@ builds each file when you ask for it, so there are no binary files to take on tr
 - The files are about reading them correctly. They aren't a security test, and won't show how your code copes with an
   attack.
 
-[What Python's readers do with each file](docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl, Pillow
-and others. [Stress test](docs/stress-test.md) says how the files and their descriptions were checked.
+[What Python's readers do with each file](docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl,
+Pillow and others. [Stress test](docs/stress-test.md) says how the files and their descriptions were checked.
 
 ## Alternatives
 
@@ -183,8 +192,8 @@ and others. [Stress test](docs/stress-test.md) says how the files and their desc
 
 ## Contributing
 
-Has a file ever broken your code? Adding one like it takes one Python function and a description, and the tests pick it
-up by themselves. [CONTRIBUTING.md](CONTRIBUTING.md) shows how.
+Has a file ever broken your code? Adding one like it takes one Python function and a description, and the tests pick
+it up by themselves. [CONTRIBUTING.md](CONTRIBUTING.md) shows how.
 
 ## License
 
