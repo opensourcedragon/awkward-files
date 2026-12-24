@@ -84,8 +84,10 @@ def test_export_to_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert "can't write the files" in capsys.readouterr().err
 
 
-def test_readme_example(pytester: pytest.Pytester) -> None:
+def test_readme_example(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
     """The README's test runs as written, and catches a reader that ignores the encoding."""
+    # pytester reads the output as UTF-8, but Windows would print it in another encoding.
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
     readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
     (example,) = re.findall(r"```python\n(.*?)```", readme, re.S)
     good = "import csv\ndef read_table(path, encoding):\n"
