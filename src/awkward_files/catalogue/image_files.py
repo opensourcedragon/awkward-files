@@ -29,7 +29,7 @@ def _rgb_rows(width: int, height: int) -> list[bytes]:
     "image",
     "metadata",
     what="The photo is stored on its side, with a note that says to turn it.",
-    seen="Nearly every photo taken with a phone held upright.",
+    seen="Many photos taken with a phone held upright.",
     reader="Turn the picture before showing, resizing or measuring it.",
     extension=".jpg",
     content=shown(16, 32, (YELLOW, RED, GREEN, BLUE)),
@@ -41,7 +41,7 @@ def jpeg_sideways() -> bytes:
 @awkward(
     "image",
     "encoding",
-    what="The colours are stored as amounts of ink (CMYK) and not as light, and upside down.",
+    what="The colours are amounts of ink (CMYK) and not light, and stored inverted: 255 is no ink.",
     seen="Pictures prepared for printing in Photoshop.",
     reader="Convert to RGB before showing it. Many web tools show wrong colours or fail.",
     extension=".jpg",

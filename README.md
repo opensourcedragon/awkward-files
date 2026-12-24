@@ -2,7 +2,7 @@
 
 Small, harmless, awkward files for testing code that reads files.
 
-Code that reads files usually gets tested with tidy ones. Then a customer sends a CSV that Excel saved in UTF-16, a
+Code that reads files usually gets tested with tidy ones. Then a customer sends a CSV in UTF-16, a
 photo that is stored sideways, or a spreadsheet with merged cells, and the code crashes or, worse, quietly returns the
 wrong data. Making such files by hand is slow, and it's hard to be sure that they are awkward in the way you meant.
 
@@ -158,8 +158,17 @@ awkward-files export some-folder
 
 It takes the same choices as `list`. Files that are already in the folder stay there, so use a new one if you change
 your choices. Run it once and keep the folder with your tests, or run it in CI. The files are the same, byte for byte,
-on Linux, macOS and Windows. JavaScript rounds the numbers in `json-big-numbers` when it reads `awkward-files.json`,
-so compare that one as text.
+on Linux, macOS and Windows.
+
+If you commit the folder to Git, first add this line to a file called `.gitattributes` next to it. Otherwise Git may change
+the line endings, above all on Windows, and with them what is awkward about the files:
+
+```text
+some-folder/** -text
+```
+
+JavaScript rounds the numbers in `json-big-numbers`, in `awkward-files.json` as well as in the file. A reader that rounds
+them would therefore look right, so check for the digits `9007199254740993` instead.
 
 ## Is it safe?
 
@@ -172,14 +181,15 @@ nothing else.
 
 - New versions will add files, so an upgrade can make your tests fail without a change to your code. Pin the version if
   that would be a nuisance.
-- Each file has been checked with two or three independent readers, but none has been opened in Excel, LibreOffice,
+- Each file has been checked with two or three independent readers. Only one of them gets `xlsx-error-values` and
+  `zip-repeated-name` right, and no file has been opened in Excel, LibreOffice,
   Acrobat or a web browser.
 - There are no old Office formats (`.xls`, `.doc`), Word files, Parquet, XML, audio or video.
 - The files are about reading them correctly. They aren't a security test, and won't show how your code copes with an
   attack.
 
-[What Python's readers do with each file](docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl,
-Pillow and others. [Stress test](docs/stress-test.md) says how the files and their descriptions were checked.
+[What Python's readers do with each file](https://github.com/opensourcedragon/awkward-files/blob/main/docs/readers.md) has a table for `csv`, `json`, pandas, polars, openpyxl,
+Pillow and others. [Stress test](https://github.com/opensourcedragon/awkward-files/blob/main/docs/stress-test.md) says how the files and their descriptions were checked.
 
 ## Alternatives
 
@@ -193,8 +203,8 @@ Pillow and others. [Stress test](docs/stress-test.md) says how the files and the
 ## Contributing
 
 Has a file ever broken your code? Adding one like it takes one Python function and a description, and the tests pick
-it up by themselves. [CONTRIBUTING.md](CONTRIBUTING.md) shows how.
+it up by themselves. [CONTRIBUTING.md](https://github.com/opensourcedragon/awkward-files/blob/main/CONTRIBUTING.md) shows how.
 
 ## License
 
-[MIT](LICENSE). That covers the files too, so you can copy them into your own project.
+[MIT](https://github.com/opensourcedragon/awkward-files/blob/main/LICENSE). That covers the files too, so you can copy them into your own project.

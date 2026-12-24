@@ -51,7 +51,7 @@ def xlsx_numbers_as_text() -> bytes:
     "xlsx",
     "values",
     what="Some cells are formulas, stored with the answer from the last time they were worked out.",
-    seen="Nearly every spreadsheet that a person made in Excel.",
+    seen="Most spreadsheets that add anything up.",
     reader="Return the stored answers, or let the caller choose between answers and formulas.",
     content={"Bill": [["tea", 2], ["cake", 3], ["total", 5]]},
 )

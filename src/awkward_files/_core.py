@@ -45,9 +45,9 @@ READ_WITH = ("encoding", "delimiter")
 _NOT_GIVEN: Any = object()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class AwkwardFile:
-    """One awkward file and its description."""
+    """One awkward file and its description. There is only one object for each file."""
 
     id: str
     filename: str
@@ -66,6 +66,10 @@ class AwkwardFile:
     _read_with: Mapping[str, str] = field(repr=False)
     _content: Any = field(repr=False)
     _build: Callable[[], bytes] = field(repr=False)
+
+    def __reduce__(self) -> tuple[Callable[[str], AwkwardFile], tuple[str]]:
+        """Copy or send to another process by ID, because functions such as `repair` can't be."""
+        return get, (self.id,)
 
     @cached_property
     def data(self) -> bytes:
@@ -184,7 +188,8 @@ def _all_files() -> Mapping[str, AwkwardFile]:
 
 
 def _check(name: str, value: str | None, known: Mapping[str, object]) -> None:
-    if value is not None and value not in known:
+    # A list of the names, because looking up something like ["csv"] in a dict is an error.
+    if value is not None and value not in list(known):
         raise ValueError(f"unknown {name} {value!r}, choose from: {', '.join(known)}")
 
 

@@ -1,8 +1,10 @@
 """The Python functions, the pytest decorator and the command."""
 
+import copy
 import hashlib
 import json
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -10,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from awkward_files import FORMATS, _core, each, find, get
+from awkward_files import FORMATS, AwkwardFile, _core, each, find, get
 from awkward_files._cli import main
 
 pytest_plugins = ["pytester"]
@@ -45,6 +47,8 @@ def test_find() -> None:
 def test_find_unknown() -> None:
     with pytest.raises(ValueError, match="unknown format 'cvs', choose from: csv"):
         find(format="cvs")
+    with pytest.raises(ValueError, match=r"unknown format \['csv', 'json'\], choose from: csv"):
+        find(format=["csv", "json"])  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="valid must be True, False or None, not 'yes'"):
         find(valid="yes")  # type: ignore[arg-type]
 
@@ -101,6 +105,28 @@ def test_content_can_be_null() -> None:
     assert get("json-just-null").content is None
 
 
+def test_files_can_be_put_in_a_set_and_copied() -> None:
+    assert set(find()) == {get(file.id) for file in find()}
+    assert copy.deepcopy(get("csv-utf-16")) is get("csv-utf-16")
+
+
+@each()
+def test_files_can_be_sent_to_another_process(awkward_file: AwkwardFile) -> None:
+    assert pickle.loads(pickle.dumps(awkward_file)) is awkward_file
+
+
+def test_only_the_big_numbers_get_rounded_in_javascript() -> None:
+    """JavaScript stores every number as a float, so the README has a warning about that file."""
+
+    def rounded(value: object) -> bool:
+        if isinstance(value, dict | list):
+            return any(map(rounded, value.values() if isinstance(value, dict) else value))
+        return isinstance(value, int) and int(float(value)) != value
+
+    assert [file.id for file in find() if rounded(file.describe())] == ["json-big-numbers"]
+    assert b"9007199254740993" in get("json-big-numbers").data
+
+
 def test_save(tmp_path: Path) -> None:
     path = get("json-cut-off").save(tmp_path)
     assert path == tmp_path / "json-cut-off.json"
@@ -144,6 +170,39 @@ def test_export_to_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     assert "can't write the files" in capsys.readouterr().err
 
 
+def test_export_needs_a_folder_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As in `awkward-files export "$FOLDER"` when FOLDER isn't set."""
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="2"):
+        main(["export", ""])
+    assert "the folder has no name" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_exported_files_survive_git(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """With the README's line, and the setting that Git for Windows suggests."""
+
+    def git(*arguments: str) -> None:
+        who = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        settings = ["-c", "core.autocrlf=true", "-c", "commit.gpgsign=false", *who]
+        subprocess.run(["git", *settings, *arguments], cwd=tmp_path, check=True)
+
+    (line,) = [block for block in readme_blocks("text") if "-text" in block]
+    (tmp_path / ".gitattributes").write_text(line, encoding="utf-8")
+    folder = tmp_path / "some-folder"
+    assert main(["export", str(folder)]) == 0
+    git("init", "--quiet")
+    git("add", ".")
+    git("commit", "--quiet", "--message", "Add the files")
+    for path in folder.iterdir():
+        path.unlink()
+    git("checkout", "--quiet", "--", "some-folder")
+    for file in find():
+        assert (folder / file.filename).read_bytes() == file.data, file.id
+
+
 def readme_blocks(language: str) -> list[str]:
     return re.findall(rf"```{language}\n(.*?)```", README, re.S)
 
@@ -162,7 +221,7 @@ def utf_8_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_readme_quick_start(pytester: pytest.Pytester) -> None:
     """The first reader fails on the files that the README names, and the second on none."""
     example, fixed, *_ = readme_blocks("python")
-    (output,) = readme_blocks("text")
+    output = readme_blocks("text")[0]
     named = set(re.findall(r"^FAILED test_people.py::(\S+)", output, re.M))
     assert named
     pytester.makepyfile(test_people=example)
@@ -209,6 +268,16 @@ def test_readme_table_of_formats() -> None:
     assert len(find()) > int(re.search(r"more than (\d+) files", README)[1])  # type: ignore[index]
 
 
+def test_readme_links_work_on_pypi() -> None:
+    """PyPI shows the README without the files next to it, so links need the whole address."""
+    links = re.findall(r"\]\(([^)]+)\)", README)
+    ours = "https://github.com/opensourcedragon/awkward-files/blob/main/"
+    assert all(link.startswith("https://") for link in links)
+    files = [link.removeprefix(ours) for link in links if link.startswith(ours)]
+    assert files
+    assert all((ROOT / file).is_file() for file in files)
+
+
 def test_contributing_shows_a_real_file() -> None:
     (example,) = re.findall(r"```python\n(.*?)```", CONTRIBUTING, re.S)
     assert example in (ROOT / "src/awkward_files/catalogue/csv_files.py").read_text("utf-8")
@@ -230,6 +299,21 @@ def test_list_when_nobody_reads_to_the_end() -> None:
         process.stdout.readline()
         process.stdout.close()
         assert process.stderr.read() == b""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a Unix shell")
+def test_list_when_the_output_is_closed() -> None:
+    result = subprocess.run(["sh", "-c", '"$0" list >&-', COMMAND], capture_output=True)
+    assert (result.returncode, result.stderr) == (0, b"")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has /dev/full")
+def test_list_when_the_disk_is_full() -> None:
+    with open("/dev/full", "wb") as full:
+        result = subprocess.run([COMMAND, "list"], stdout=full, stderr=subprocess.PIPE)
+    assert result.returncode == 1
+    assert result.stderr.startswith(b"awkward-files: can't write the output: ")
+    assert result.stderr.count(b"\n") == 1
 
 
 def test_command_is_installed() -> None:

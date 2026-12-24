@@ -5,7 +5,7 @@ from awkward_files._core import awkward
     "csv",
     "encoding",
     what="The text is UTF-16 with a byte order mark, so most letters take two bytes.",
-    seen="Excel's 'Unicode Text' export, and reports from older Windows programs.",
+    seen="Reports from older Windows programs. Excel's 'Unicode Text' is the same, but with tabs.",
     reader="Notice the byte order mark, or let the caller choose the encoding.",
     read_with={"encoding": "utf-16"},
     content=[["name", "city"], ["Zoë", "Kraków"], ["Jun", "東京"]],

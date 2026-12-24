@@ -21,7 +21,7 @@ import pypdf
 import pytest
 from PIL import Image
 
-from awkward_files import AwkwardFile, each, find
+from awkward_files import AwkwardFile, each, find, get
 
 CHECKS: dict[str, Callable[[AwkwardFile], Any]] = {}
 
@@ -351,6 +351,8 @@ def jpeg_cmyk(file: AwkwardFile) -> None:
     image = picture(file)
     assert image.mode == "CMYK"
     assert "adobe" in image.info
+    # No black ink is used, which is stored as 255. Pillow turns inverted values back.
+    assert image.getchannel("K").getextrema() == (0, 0)
 
 
 @check
@@ -385,6 +387,9 @@ def png_called_jpg(file: AwkwardFile) -> None:
 @check
 def png_interlaced(file: AwkwardFile) -> None:
     assert picture(file).info["interlace"] == 1
+    # The other tests only look at the corners. This is the same picture, stored the usual way.
+    plain = picture(get("png-called-jpg")).convert("RGB")
+    assert picture(file).convert("RGB").tobytes() == plain.tobytes()
 
 
 @check
@@ -662,8 +667,6 @@ if sys.platform == "linux":
     def test_unzip_finds_both_files_with_the_same_name(tmp_path: Path) -> None:
         """When it isn't extracting them to a folder, where only one can stay."""
         import subprocess
-
-        from awkward_files import get
 
         path = get("zip-repeated-name").save(tmp_path)
         command = ["unzip", "-p", str(path)]

@@ -144,7 +144,7 @@ def zip_no_dates() -> bytes:
     "zip",
     "structure",
     what="Next to the real file are hidden ones that a Mac added.",
-    seen="Any archive made with 'Compress' on a Mac.",
+    seen="Many archives made with 'Compress' on a Mac.",
     reader="Return all of them, but don't take what's in the __MACOSX folder for the user's files.",
     content=[
         ["prices.csv", "item,price\ntea,2\n"],
