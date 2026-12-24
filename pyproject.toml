@@ -36,7 +36,20 @@ Issues = "https://github.com/opensourcedragon/awkward-files/issues"
 awkward-files = "awkward_files._cli:main"
 
 [dependency-groups]
-dev = ["mypy", "orjson", "pandas", "pytest", "ruff"]
+dev = [
+  "mypy",
+  "opencv-python-headless",
+  "openpyxl",
+  "orjson",
+  "pandas",
+  "pillow",
+  "polars",
+  "pypdf",
+  "pypdfium2",
+  "pytest",
+  "python-calamine",
+  "ruff",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/awkward_files"]
@@ -50,6 +63,10 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+# Odd letters are the point there.
+"src/awkward_files/catalogue/*" = ["RUF001"]
 
 [tool.mypy]
 strict = true

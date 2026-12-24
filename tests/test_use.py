@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from awkward_files import _core, each, find, get
+from awkward_files import FORMATS, _core, each, find, get
 from awkward_files._cli import main
 
 pytest_plugins = ["pytester"]
@@ -54,6 +54,32 @@ def test_registering_needs_content_or_repair() -> None:
         _core.awkward("csv", "encoding", what=".", seen=".", reader=".")(lambda: b"")
 
 
+def test_registering_refuses_unknown_settings() -> None:
+    register = _core.awkward(
+        "csv", "encoding", what=".", seen=".", reader=".", content=[], read_with={"quote": "'"}
+    )
+    with pytest.raises(ValueError, match="unknown setting 'quote', choose from: encoding, delim"):
+        register(lambda: b"")
+
+
+def test_a_new_file_needs_one_function(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_core, "_registered", {})
+
+    @_core.awkward("image", "empty", what="A.", seen="B.", reader="C.", content=1, extension=".ico")
+    def tiny_icon() -> bytes:
+        return b"icon"
+
+    file = _core._registered["tiny-icon"]
+    assert (file.filename, file.valid, file.data) == ("tiny-icon.ico", True, b"icon")
+    with pytest.raises(ValueError, match="two files called 'tiny-icon'"):
+        _core.awkward("image", "empty", what="A.", seen="B.", reader="C.", content=1)(tiny_icon)
+
+
+def test_content_can_be_null() -> None:
+    assert get("json-just-null").valid
+    assert get("json-just-null").content is None
+
+
 def test_save(tmp_path: Path) -> None:
     path = get("json-cut-off").save(tmp_path)
     assert path == tmp_path / "json-cut-off.json"
@@ -85,19 +111,35 @@ def test_export_to_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
 
 
 def test_readme_example(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The README's test runs as written, and catches a reader that ignores the encoding."""
+    """The README's test runs as written, and catches readers with ordinary mistakes."""
     # pytester reads the output as UTF-8, but Windows would print it in another encoding.
     monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
     readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
     (example,) = re.findall(r"```python\n(.*?)```", readme, re.S)
-    good = "import csv\ndef read_table(path, encoding):\n"
+    good = "import csv\ncsv.field_size_limit(1_000_000)\n"
+    good += "def read_table(path, encoding='utf-8-sig', delimiter=','):\n"
     good += "    with open(path, newline='', encoding=encoding) as f:\n"
-    good += "        return list(csv.reader(f))\n"
+    good += "        return [row for row in csv.reader(f, delimiter=delimiter) if row]\n"
     pytester.makepyfile(test_example=example, my_app=good)
     count = len(find(format="csv", valid=True))
     pytester.runpytest_subprocess().assert_outcomes(passed=count)
-    pytester.makepyfile(my_app=good.replace("encoding=encoding", "encoding='latin-1'"))
-    assert pytester.runpytest_subprocess().parseoutcomes()["failed"] >= 1
+    for right, wrong, caught in [
+        ("encoding=encoding", "encoding='latin-1'", "csv-windows-1252"),
+        ("utf-8-sig", "utf-8", "csv-byte-order-mark"),
+        (" if row", "", "csv-blank-lines"),
+        ("csv.field_size_limit(1_000_000)", "", "csv-long-field"),
+    ]:
+        assert right in good
+        pytester.makepyfile(my_app=good.replace(right, wrong))
+        result = pytester.runpytest_subprocess("-q", "-rf")
+        result.stdout.fnmatch_lines([f"FAILED *{caught}*"])
+
+
+def test_readme_counts() -> None:
+    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
+    assert f"It has {len(find())} files so far" in readme
+    for name in FORMATS:
+        assert f"| {name} | {len(find(format=name))} |" in readme
 
 
 def test_command_is_installed() -> None:

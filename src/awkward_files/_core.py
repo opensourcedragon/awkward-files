@@ -18,15 +18,30 @@ if TYPE_CHECKING:
 
 FORMATS: Mapping[str, str] = {
     "csv": ".csv",
+    "image": ".png",
     "json": ".json",
+    "pdf": ".pdf",
+    "text": ".txt",
+    "xlsx": ".xlsx",
+    "zip": ".zip",
 }
-"""Every format, with its usual file extension."""
+"""Every format, with its usual file extension. Images come in several types."""
 
 KINDS: Mapping[str, str] = {
-    "encoding": "The text is stored in a way the reader may not expect.",
     "damage": "Part of the file is missing or wrong.",
+    "empty": "There is nothing where a reader expects something.",
+    "encoding": "The text or colours are stored in a way the reader may not expect.",
+    "metadata": "A setting or note in the file changes how to read the rest, or gets in the way.",
+    "mislabelled": "The file isn't what its name says.",
+    "structure": "The parts are arranged in an unusual way.",
+    "values": "Ordinary-looking values that are easy to misread.",
 }
 """Every kind of awkwardness, with what it means."""
+
+READ_WITH = ("encoding", "delimiter")
+"""The settings that `read_with` can hold."""
+
+_NOT_GIVEN: Any = object()
 
 
 @dataclass(frozen=True)
@@ -46,7 +61,7 @@ class AwkwardFile:
     reader: str
     """What a good reader should do with it."""
     read_with: Mapping[str, str]
-    """Settings a reader needs to be told, such as the encoding."""
+    """What a reader needs to be told: `encoding`, `delimiter`, or usually nothing."""
     repair: Callable[[bytes], bytes] | None = field(repr=False)
     """For a broken file: undoes the flaw in `what`, and nothing else, to give a valid file."""
     _content: Any = field(repr=False)
@@ -59,7 +74,17 @@ class AwkwardFile:
 
     @property
     def content(self) -> Any:
-        """What a good reader should get out of a valid file. None for a broken one."""
+        """What a good reader should get out of a valid file. None for a broken one.
+
+        - csv: a list of rows, each a list of texts
+        - json: the value
+        - text: a list of lines, without their line endings
+        - xlsx: the rows of each sheet, by sheet name. Dates are ISO 8601 text
+        - zip: a list of [name, text] pairs, one for each file inside
+        - pdf: a list of pages, each with its `text`, and its `width` and `height` as shown
+        - image: the `width` and `height` as shown, and the colour of the pixel in each of the
+          `corners`, as [red, green, blue, opacity] from 0 to 255. JPEG colours can be out by 3
+        """
         return copy.deepcopy(self._content)
 
     @property
@@ -100,15 +125,15 @@ def awkward(
     what: str,
     seen: str,
     reader: str,
-    content: Any = None,
+    content: Any = _NOT_GIVEN,
     repair: Callable[[bytes], bytes] | None = None,
     read_with: Mapping[str, str] | None = None,
-    filename: str | None = None,
+    extension: str | None = None,
 ) -> Callable[[Callable[[], bytes]], Callable[[], bytes]]:
     """Add the file that the decorated function builds to the collection.
 
     The function's name gives the file its ID. A valid file needs `content`, and a broken one needs
-    `repair` instead.
+    `repair` instead. `extension` is only needed when it isn't the usual one for the format.
     """
 
     def register(build: Callable[[], bytes]) -> Callable[[], bytes]:
@@ -117,11 +142,13 @@ def awkward(
             raise ValueError(f"there are two files called {id!r}")
         _check("format", format, FORMATS)
         _check("kind", kind, KINDS)
-        if (content is None) == (repair is None):
+        for setting in read_with or {}:
+            _check("setting", setting, dict.fromkeys(READ_WITH))
+        if (content is _NOT_GIVEN) == (repair is None):
             raise ValueError(f"{id}: give content for a valid file, or repair for a broken one")
         _registered[id] = AwkwardFile(
             id=id,
-            filename=filename or id + FORMATS[format],
+            filename=id + (extension or FORMATS[format]),
             format=format,
             kind=kind,
             valid=repair is None,
@@ -130,7 +157,7 @@ def awkward(
             reader=reader,
             read_with=read_with or {},
             repair=repair,
-            _content=content,
+            _content=None if content is _NOT_GIVEN else content,
             _build=build,
         )
         return build
