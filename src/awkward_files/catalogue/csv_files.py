@@ -55,6 +55,19 @@ def csv_semicolons() -> bytes:
 @awkward(
     "csv",
     "structure",
+    what="Tabs separate the fields. A comma belongs to the item name.",
+    seen="Cells copied from a spreadsheet or saved as tab-delimited text in Excel.",
+    reader="Split at tabs so the whole item name stays in the first column.",
+    read_with={"delimiter": "\t"},
+    content=[["item", "quantity"], ["pencils, blue", "12"], ["erasers", "4"]],
+)
+def csv_tabs() -> bytes:
+    return b"item\tquantity\r\npencils, blue\t12\r\nerasers\t4\r\n"
+
+
+@awkward(
+    "csv",
+    "structure",
     what="A quoted field has a line break inside it.",
     seen="Addresses and comments that people typed into a form.",
     reader="Keep the line break as part of the field. Don't split the file into lines first.",
