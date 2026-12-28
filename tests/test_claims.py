@@ -150,6 +150,13 @@ def csv_repeated_column(file: AwkwardFile) -> None:
 
 
 @check
+def csv_tabs(file: AwkwardFile) -> None:
+    rows = file.data.splitlines()
+    assert all(row.count(b"\t") == 1 for row in rows)
+    assert any(b"," in row.split(b"\t")[0] for row in rows[1:])
+
+
+@check
 def csv_semicolons(file: AwkwardFile) -> None:
     assert re.search(rb"\d,\d", file.data)
     assert b";" in file.data
